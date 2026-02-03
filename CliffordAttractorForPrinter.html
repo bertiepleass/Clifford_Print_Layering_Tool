@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Clifford Attractor → Batched SVG Layers (ZIP download)</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 16px; max-width: 1100px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    label { display: block; font-size: 12px; opacity: 0.85; margin-bottom: 4px; }
+    input, select, button { width: 100%; padding: 8px; box-sizing: border-box; }
+    .panel { border: 1px solid #ddd; border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+    #previewWrap { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+    #preview { border: 1px solid #ddd; border-radius: 12px; padding: 10px; overflow: auto; max-height: 520px; }
+    #downloads a { display: inline-block; margin: 6px 10px 6px 0; }
+    .small { font-size: 12px; opacity: 0.85; }
+    .hint { background: #f6f7f9; border-radius: 10px; padding: 10px; }
+    .ok { color: #0a7; }
+    .warn { color: #b80; }
+  </style>
+
+  <!-- JSZip (creates ZIP in-browser) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"
+          integrity="sha512-xXDvecyEwT+G9F0K8xqE0tkQ8jMuQ7m8y8vQ7cmm1nDgCj8GzLwmqC3HFOQe1Y0z7oZ7y8qN0bQd5pS3wQp+0g=="
+          crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+</head>
+<body>
+  <h2>Clifford Attractor → 10 SVG layers (black dots only) + ZIP download</h2>
+
+  <div class="panel hint">
+    <div class="small">
+      Click <b>Generate</b> to build 10 SVG files (each contains <b>only new points</b>).
+      Then click <b>Download ZIP</b> to save them all at once and extract into a folder.
+    </div>
+    <div id="zipStatus" class="small mono"></div>
+  </div>
+
+  <div class="panel">
+    <h3 style="margin-top:0">Attractor + batching</h3>
+    <div class="row">
+      <div><label>a</label><input id="a" type="number" step="0.0001" value="-1.4"></div>
+      <div><label>b</label><input id="b" type="number" step="0.0001" value="1.6"></div>
+      <div><label>c</label><input id="c" type="number" step="0.0001" value="1.0"></div>
+      <div><label>d</label><input id="d" type="number" step="0.0001" value="0.7"></div>
+    </div>
+
+    <div class="row">
+      <div><label>Start x</label><input id="x0" type="number" step="0.0001" value="0.1"></div>
+      <div><label>Start y</label><input id="y0" type="number" step="0.0001" value="0.1"></div>
+      <div><label>Burn-in (skip first N points)</label><input id="burnIn" type="number" step="1" value="1000" min="0"></div>
+      <div><label>Extra “settle” between SVGs (optional)</label><input id="interSkip" type="number" step="1" value="0" min="0"></div>
+    </div>
+
+    <div style="margin-top:10px">
+      <label>
+        Points per SVG:
+        <span id="ppsLabel" class="mono"></span>
+      </label>
+      <input id="pointsPerSvg" type="range" min="1000" max="100000" step="1000" value="10000">
+      <div class="small">Tip: start with 10k while testing print settings, then push up toward 100k.</div>
+    </div>
+
+    <div class="row" style="margin-top:12px">
+      <div><label>How many SVGs per run</label>
+        <select id="numSvgs"><option value="10" selected>10</option></select>
+      </div>
+      <div><label>Starting layer index (for filenames)</label><input id="startIndex" type="number" step="1" value="1" min="1"></div>
+      <div><label>Filename prefix</label><input id="prefix" type="text" value="clifford_layer"></div>
+      <div><label>Circle opacity (0–1)</label><input id="opacity" type="number" step="0.05" value="1" min="0" max="1"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3 style="margin-top:0">Page + dot rendering</h3>
+    <div class="row">
+      <div>
+        <label>Page preset</label>
+        <select id="pagePreset">
+          <option value="A4">A4 (210×297mm)</option>
+          <option value="A3" selected>A3 (297×420mm)</option>
+          <option value="A2">A2 (420×594mm)</option>
+          <option value="Custom">Custom</option>
+        </select>
+      </div>
+      <div><label>Width (mm)</label><input id="pageW" type="number" step="1" value="297" min="10"></div>
+      <div><label>Height (mm)</label><input id="pageH" type="number" step="1" value="420" min="10"></div>
+      <div><label>Margins (mm)</label><input id="margin" type="number" step="1" value="10" min="0"></div>
+    </div>
+
+    <div class="row">
+      <div><label>Dot radius (mm)</label><input id="dotR" type="number" step="0.01" value="0.15" min="0.01"></div>
+      <div><label>Auto-fit attractor to page</label>
+        <select id="fitMode">
+          <option value="auto" selected>Auto (estimate bounds from sample)</option>
+          <option value="manual">Manual bounds</option>
+        </select>
+      </div>
+      <div><label>Sample points for auto-fit</label><input id="fitSample" type="number" step="1000" value="200000" min="10000"></div>
+      <div><label>Preserve aspect</label>
+        <select id="preserveAspect">
+          <option value="true" selected>Yes</option>
+          <option value="false">No (stretch)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="row">
+      <div><label>Manual xmin</label><input id="xmin" type="number" step="0.001" value="-2.5"></div>
+      <div><label>Manual xmax</label><input id="xmax" type="number" step="0.001" value="2.5"></div>
+      <div><label>Manual ymin</label><input id="ymin" type="number" step="0.001" value="-2.5"></div>
+      <div><label>Manual ymax</label><input id="ymax" type="number" step="0.001" value="2.5"></div>
+    </div>
+
+    <div class="row" style="margin-top:12px">
+      <div style="grid-column: span 2;">
+        <button id="generate">Generate 10 SVGs</button>
+      </div>
+      <div>
+        <button id="downloadZip" disabled>Download ZIP</button>
+      </div>
+      <div>
+        <button id="previewBtn">Preview first SVG</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <div style="grid-column: span 2;">
+        <button id="clear">Clear</button>
+      </div>
+      <div style="grid-column: span 2;">
+        <input id="zipName" class="mono" type="text" value="clifford_layers.zip" />
+        <div class="small">ZIP filename (you can change this).</div>
+      </div>
+    </div>
+
+    <div class="small">
+      Printing tip: in your print dialog, ensure <b>Scale = 100%</b> and disable “fit to page”.
+    </div>
+  </div>
+
+  <div id="previewWrap">
+    <div class="panel">
+      <h3 style="margin-top:0">Files</h3>
+      <div id="downloads"></div>
+      <div class="small">Individual links remain available, but ZIP is easiest.</div>
+    </div>
+
+    <div class="panel">
+      <h3 style="margin-top:0">Preview (first SVG only)</h3>
+      <div id="preview" class="mono small">(click “Preview first SVG”)</div>
+    </div>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function formatIndex(n, width=3) { return String(n).padStart(width, "0"); }
+
+function getPageDimsMm() {
+  const preset = $("pagePreset").value;
+  if (preset === "A4") return { w: 210, h: 297 };
+  if (preset === "A3") return { w: 297, h: 420 };
+  if (preset === "A2") return { w: 420, h: 594 };
+  return { w: Number($("pageW").value), h: Number($("pageH").value) };
+}
+function updatePagePresetUI() {
+  const preset = $("pagePreset").value;
+  const dims = getPageDimsMm();
+  if (preset !== "Custom") {
+    $("pageW").value = dims.w;
+    $("pageH").value = dims.h;
+  }
+}
+
+function cliffordStep(x, y, a, b, c, d) {
+  const xn = Math.sin(a * y) + c * Math.cos(a * x);
+  const yn = Math.sin(b * x) + d * Math.cos(b * y);
+  return [xn, yn];
+}
+
+function computeAutoBounds({a,b,c,d,x0,y0,burnIn,sampleCount}) {
+  let x = x0, y = y0;
+  for (let i = 0; i < burnIn; i++) [x,y] = cliffordStep(x,y,a,b,c,d);
+
+  let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+  for (let i = 0; i < sampleCount; i++) {
+    [x,y] = cliffordStep(x,y,a,b,c,d);
+    if (x < xmin) xmin = x;
+    if (x > xmax) xmax = x;
+    if (y < ymin) ymin = y;
+    if (y > ymax) ymax = y;
+  }
+
+  const padX = (xmax - xmin) * 0.02 || 0.02;
+  const padY = (ymax - ymin) * 0.02 || 0.02;
+  return { xmin: xmin - padX, xmax: xmax + padX, ymin: ymin - padY, ymax: ymax + padY };
+}
+
+function makeMapper(bounds, pageMm, marginMm, preserveAspect) {
+  const innerW = Math.max(1e-6, pageMm.w - 2 * marginMm);
+  const innerH = Math.max(1e-6, pageMm.h - 2 * marginMm);
+
+  const dx = Math.max(1e-9, bounds.xmax - bounds.xmin);
+  const dy = Math.max(1e-9, bounds.ymax - bounds.ymin);
+
+  if (preserveAspect) {
+    const sx = innerW / dx, sy = innerH / dy;
+    const s = Math.min(sx, sy);
+    const usedW = dx * s, usedH = dy * s;
+    const ox = marginMm + (innerW - usedW) * 0.5;
+    const oy = marginMm + (innerH - usedH) * 0.5;
+    return (x, y) => {
+      const px = ox + (x - bounds.xmin) * s;
+      const py = oy + (bounds.ymax - y) * s; // flip y
+      return [px, py];
+    };
+  } else {
+    const sx = innerW / dx, sy = innerH / dy;
+    return (x, y) => {
+      const px = marginMm + (x - bounds.xmin) * sx;
+      const py = marginMm + (bounds.ymax - y) * sy;
+      return [px, py];
+    };
+  }
+}
+
+function svgHeader(pageMm) {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n` +
+         `<svg xmlns="http://www.w3.org/2000/svg" width="${pageMm.w}mm" height="${pageMm.h}mm" viewBox="0 0 ${pageMm.w} ${pageMm.h}">\n` +
+         `<rect width="100%" height="100%" fill="white"/>\n`;
+}
+function svgFooter() { return `</svg>\n`; }
+
+function circlesToSvg(pageMm, circles) {
+  let out = svgHeader(pageMm);
+  out += `<g fill="black">\n`;
+  for (const c of circles) {
+    out += `  <circle cx="${c.cx.toFixed(4)}" cy="${c.cy.toFixed(4)}" r="${c.r.toFixed(4)}" opacity="${c.opacity}"/>\n`;
+  }
+  out += `</g>\n`;
+  out += svgFooter();
+  return out;
+}
+
+function createDownloadLink(text, filename, mime) {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.textContent = filename;
+  a.addEventListener("click", () => setTimeout(() => URL.revokeObjectURL(url), 60_000));
+  return a;
+}
+
+function readParams() {
+  const pageMm = getPageDimsMm();
+  const marginMm = Number($("margin").value);
+  return {
+    a: Number($("a").value), b: Number($("b").value), c: Number($("c").value), d: Number($("d").value),
+    x0: Number($("x0").value), y0: Number($("y0").value),
+    burnIn: Math.max(0, Math.floor(Number($("burnIn").value))),
+    interSkip: Math.max(0, Math.floor(Number($("interSkip").value))),
+    pointsPerSvg: Math.max(1000, Math.floor(Number($("pointsPerSvg").value))),
+    numSvgs: Math.max(1, Math.floor(Number($("numSvgs").value))),
+    startIndex: Math.max(1, Math.floor(Number($("startIndex").value))),
+    prefix: ($("prefix").value || "clifford_layer").trim(),
+    opacity: clamp(Number($("opacity").value), 0, 1),
+    dotR: Math.max(0.001, Number($("dotR").value)),
+    fitMode: $("fitMode").value,
+    fitSample: Math.max(10000, Math.floor(Number($("fitSample").value))),
+    preserveAspect: $("preserveAspect").value === "true",
+    manualBounds: {
+      xmin: Number($("xmin").value),
+      xmax: Number($("xmax").value),
+      ymin: Number($("ymin").value),
+      ymax: Number($("ymax").value)
+    },
+    pageMm, marginMm
+  };
+}
+
+let lastGeneratedSvgs = []; // {filename, svgText}
+let zipBlobUrl = null;
+
+function setZipStatus(msg, cls="") {
+  const el = $("zipStatus");
+  el.className = `small mono ${cls}`;
+  el.textContent = msg;
+}
+
+function renderDownloads() {
+  const box = $("downloads");
+  box.innerHTML = "";
+  for (const item of lastGeneratedSvgs) {
+    const link = createDownloadLink(item.svgText, item.filename, "image/svg+xml");
+    box.appendChild(link);
+  }
+  if (!lastGeneratedSvgs.length) box.textContent = "(no files yet)";
+}
+
+function cleanupZipUrl() {
+  if (zipBlobUrl) {
+    URL.revokeObjectURL(zipBlobUrl);
+    zipBlobUrl = null;
+  }
+}
+
+function generateSvgs() {
+  cleanupZipUrl();
+  $("downloadZip").disabled = true;
+  setZipStatus("Generated SVGs are not zipped yet.", "warn");
+
+  const p = readParams();
+
+  let bounds = (p.fitMode === "auto")
+    ? computeAutoBounds({ a:p.a,b:p.b,c:p.c,d:p.d,x0:p.x0,y0:p.y0,burnIn:p.burnIn,sampleCount:p.fitSample })
+    : { ...p.manualBounds };
+
+  const mapToMm = makeMapper(bounds, p.pageMm, p.marginMm, p.preserveAspect);
+
+  let x = p.x0, y = p.y0;
+  for (let i = 0; i < p.burnIn; i++) [x,y] = cliffordStep(x,y,p.a,p.b,p.c,p.d);
+
+  lastGeneratedSvgs = [];
+
+  for (let s = 0; s < p.numSvgs; s++) {
+    const circles = [];
+    for (let i = 0; i < p.pointsPerSvg; i++) {
+      [x,y] = cliffordStep(x,y,p.a,p.b,p.c,p.d);
+      const [cx, cy] = mapToMm(x,y);
+      circles.push({ cx, cy, r: p.dotR, opacity: p.opacity });
+    }
+    for (let k = 0; k < p.interSkip; k++) [x,y] = cliffordStep(x,y,p.a,p.b,p.c,p.d);
+
+    const idx = p.startIndex + s;
+    const filename = `${p.prefix}_${formatIndex(idx, 3)}_pps${p.pointsPerSvg}.svg`;
+    const svgText = circlesToSvg(p.pageMm, circles);
+    lastGeneratedSvgs.push({ filename, svgText });
+  }
+
+  renderDownloads();
+  $("downloadZip").disabled = (lastGeneratedSvgs.length === 0);
+}
+
+async function buildAndDownloadZip() {
+  if (!lastGeneratedSvgs.length) return;
+
+  if (typeof JSZip === "undefined") {
+    alert("JSZip failed to load (CDN blocked). Try a different network or allow cdnjs.");
+    return;
+  }
+
+  cleanupZipUrl();
+  $("downloadZip").disabled = true;
+  setZipStatus("Building ZIP… (in-browser)", "warn");
+
+  try {
+    const zip = new JSZip();
+
+    // Put SVGs into a folder inside the zip
+    const p = readParams();
+    const folderName = `${p.prefix}_layers_pps${p.pointsPerSvg}`.replace(/[^\w\-]+/g, "_");
+    const folder = zip.folder(folderName);
+
+    for (const f of lastGeneratedSvgs) {
+      folder.file(f.filename, f.svgText);
+    }
+
+    // Optional: include a tiny readme
+    folder.file("README.txt",
+`Clifford attractor layers
+- Each SVG contains only NEW points continuing from the previous layer.
+- Print with scaling = 100% (disable "fit to page").
+- Re-feed paper same orientation for physical layering.
+`);
+
+    const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
+
+    const zipName = ($("zipName").value || "clifford_layers.zip").trim();
+    zipBlobUrl = URL.createObjectURL(blob);
+
+    // Download
+    const a = document.createElement("a");
+    a.href = zipBlobUrl;
+    a.download = zipName.endsWith(".zip") ? zipName : (zipName + ".zip");
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+
+    setZipStatus(`ZIP ready: ${a.download}  (contains folder "${folderName}/")`, "ok");
+  } catch (err) {
+    console.error(err);
+    setZipStatus("ZIP build failed — see console.", "warn");
+    alert("ZIP build failed — open DevTools Console for details.");
+  } finally {
+    $("downloadZip").disabled = false;
+  }
+}
+
+function previewFirst() {
+  const prev = $("preview");
+  if (!lastGeneratedSvgs.length) {
+    prev.textContent = "(no files yet — click Generate)";
+    return;
+  }
+  prev.innerHTML = lastGeneratedSvgs[0].svgText;
+}
+
+// UI wiring
+function updatePpsLabel() {
+  $("ppsLabel").textContent = `${Number($("pointsPerSvg").value).toLocaleString()} points`;
+}
+$("pointsPerSvg").addEventListener("input", updatePpsLabel);
+$("pagePreset").addEventListener("change", updatePagePresetUI);
+$("generate").addEventListener("click", generateSvgs);
+$("downloadZip").addEventListener("click", buildAndDownloadZip);
+$("previewBtn").addEventListener("click", previewFirst);
+$("clear").addEventListener("click", () => {
+  lastGeneratedSvgs = [];
+  renderDownloads();
+  $("preview").textContent = "(cleared)";
+  cleanupZipUrl();
+  $("downloadZip").disabled = true;
+  setZipStatus("Cleared.", "warn");
+});
+
+// init
+updatePpsLabel();
+updatePagePresetUI();
+renderDownloads();
+setZipStatus("Generate SVGs, then download ZIP.", "warn");
+</script>
+</body>
+</html>
+
